@@ -65,17 +65,9 @@ class SQLiteManager(BaseManager):
         except Exception as e:
             logger.error(f"Error disconnecting from SQLite: {str(e)}")
     
+    
     async def execute_query(self, query: str, parameters: Optional[List[Any]] = None) -> QueryResult:
-        """
-        Execute a SQL query against SQLite.
-        
-        Args:
-            query: The SQL query string
-            parameters: Optional list of parameters for the query
-            
-        Returns:
-            QueryResult containing the results or error information
-        """
+
         if not self.is_connected or not self.connection:
             return QueryResult(
                 success=False,
@@ -83,48 +75,45 @@ class SQLiteManager(BaseManager):
                 row_count=0,
                 error_message="Database not connected"
             )
-        
+
         try:
-            # Set row factory to return dictionaries
             self.connection.row_factory = aiosqlite.Row
-            
+
+            # Execute the query
             if parameters:
-                async with self.connection.execute(query, parameters) as cursor:
-                    if query.strip().upper().startswith('SELECT'):
-                        rows = await cursor.fetchall()
-                        data = [dict(row) for row in rows] if rows else []
-                        row_count = len(data)
-                    else:
-                        data = []
-                        row_count = cursor.rowcount
+                cursor = await self.connection.execute(query, parameters)
             else:
-                async with self.connection.execute(query) as cursor:
-                    if query.strip().upper().startswith('SELECT'):
-                        rows = await cursor.fetchall()
-                        data = [dict(row) for row in rows] if rows else []
-                        row_count = len(data)
-                    else:
-                        data = []
-                        row_count = cursor.rowcount
-            
-            # Commit changes for non-SELECT queries
-            if not query.strip().upper().startswith('SELECT'):
+                cursor = await self.connection.execute(query)
+
+            # Check whether the statement returns rows.
+            # This handles SELECT, PRAGMA and other result-producing statements.
+            if cursor.description is not None:
+                rows = await cursor.fetchall()
+                data = [dict(row) for row in rows] if rows else []
+                row_count = len(data)
+            else:
+                data = []
+                row_count = cursor.rowcount
                 await self.connection.commit()
-            
+
+            await cursor.close()
+
             return QueryResult(
                 success=True,
                 data=data,
                 row_count=row_count
             )
-                
+
         except Exception as e:
             logger.error(f"Query execution failed: {str(e)}")
+
             return QueryResult(
                 success=False,
                 data=[],
                 row_count=0,
                 error_message=str(e)
             )
+
     
     async def get_tables(self) -> List[str]:
         """
