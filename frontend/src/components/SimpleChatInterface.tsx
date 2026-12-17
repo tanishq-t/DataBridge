@@ -257,37 +257,236 @@ export const SimpleChatInterface: React.FC = () => {
               </Box>
             )}
             
+            
             {message.data?.results && message.data.results.length > 0 && (
-              <Box mt={3} overflowX="auto" border="1px" borderColor={theme.border} borderRadius="md">
-                <Box as="table" width="100%" fontSize="sm">
-                  <Box as="thead" bg={colorMode === 'dark' ? 'gray.800' : 'gray.50'}>
-                    <Box as="tr">
-                      {Object.keys(message.data.results[0]).map((key) => (
-                        <Box as="th" key={key} p={2} textAlign="left" color={theme.textSecondary} fontWeight="semibold">
-                          {key}
-                        </Box>
-                      ))}
-                    </Box>
-                  </Box>
-                  <Box as="tbody">
-                    {message.data.results.slice(0, 10).map((row: any, idx: number) => (
-                      <Box as="tr" key={idx} borderTop="1px" borderColor={theme.border}>
-                        {Object.values(row).map((value: any, i) => (
-                          <Box as="td" key={i} p={2} color={colorMode === 'dark' ? 'gray.200' : 'gray.700'}>
-                            {String(value)}
+              <Box mt={3}>
+                {(message.data.operation === 'DESCRIBE_TABLE' ||
+                  message.data.operation === 'LIST_ALL_SCHEMAS') ? (
+                  <VStack align="stretch" gap={4}>
+                    {message.data.results.map((schema: any, schemaIndex: number) => {
+                      const columns = schema.columns || [];
+                      const primaryKeys = schema.primary_keys || [];
+                      const foreignKeys = schema.foreign_keys || [];
+
+                      const getField = (obj: any, keys: string[]) => {
+                        for (const key of keys) {
+                          if (obj[key] !== undefined && obj[key] !== null) {
+                            return obj[key];
+                          }
+                        }
+                        return null;
+                      };
+
+                      return (
+                        <Box
+                          key={schemaIndex}
+                          border="1px"
+                          borderColor={theme.border}
+                          borderRadius="md"
+                          overflow="hidden"
+                        >
+                          <Box
+                            p={3}
+                            bg={colorMode === 'dark' ? 'gray.800' : 'gray.50'}
+                          >
+                            <HStack justify="space-between">
+                              <Text fontWeight="bold" fontSize="md">
+                                Table: {schema.table_name}
+                              </Text>
+                              <Badge colorScheme="blue">
+                                {columns.length} columns
+                              </Badge>
+                            </HStack>
                           </Box>
-                        ))}
+
+                          <Box overflowX="auto">
+                            <Box as="table" width="100%" fontSize="sm">
+                              <Box as="thead" bg={colorMode === 'dark' ? 'gray.700' : 'gray.100'}>
+                                <Box as="tr">
+                                  {['Column', 'Data type', 'Nullable', 'Default'].map(
+                                    (heading) => (
+                                      <Box
+                                        as="th"
+                                        key={heading}
+                                        p={2}
+                                        textAlign="left"
+                                        color={theme.textSecondary}
+                                      >
+                                        {heading}
+                                      </Box>
+                                    )
+                                  )}
+                                </Box>
+                              </Box>
+
+                              <Box as="tbody">
+                                {columns.map((column: any, index: number) => {
+                                  const name = getField(column, [
+                                    'column_name', 'name', 'column'
+                                  ]);
+
+                                  const type = getField(column, [
+                                    'data_type', 'type', 'column_type'
+                                  ]);
+
+                                  const nullable = getField(column, [
+                                    'is_nullable', 'nullable', 'null'
+                                  ]);
+
+                                  const defaultValue = getField(column, [
+                                    'column_default', 'default_value', 'default'
+                                  ]);
+
+                                  const isPrimaryKey = primaryKeys.includes(name);
+
+                                  return (
+                                    <Box
+                                      as="tr"
+                                      key={index}
+                                      borderTop="1px"
+                                      borderColor={theme.border}
+                                    >
+                                      <Box as="td" p={2}>
+                                        <HStack>
+                                          <Text fontWeight="medium">
+                                            {name ?? '—'}
+                                          </Text>
+                                          {isPrimaryKey && (
+                                            <Badge colorScheme="green">PK</Badge>
+                                          )}
+                                        </HStack>
+                                      </Box>
+
+                                      <Box as="td" p={2}>
+                                        {type ?? '—'}
+                                      </Box>
+
+                                      <Box as="td" p={2}>
+                                        {nullable === null
+                                          ? '—'
+                                          : String(nullable)}
+                                      </Box>
+
+                                      <Box as="td" p={2}>
+                                        {defaultValue === null
+                                          ? '—'
+                                          : String(defaultValue)}
+                                      </Box>
+                                    </Box>
+                                  );
+                                })}
+                              </Box>
+                            </Box>
+                          </Box>
+
+                          <Box p={3} borderTop="1px" borderColor={theme.border}>
+                            <Text fontSize="sm" fontWeight="bold" mb={2}>
+                              Primary Keys
+                            </Text>
+                            <HStack wrap="wrap">
+                              {primaryKeys.length > 0 ? (
+                                primaryKeys.map((key: string, index: number) => (
+                                  <Badge key={index} colorScheme="green">
+                                    {key}
+                                  </Badge>
+                                ))
+                              ) : (
+                                <Text fontSize="sm" color={theme.textMuted}>
+                                  No primary keys
+                                </Text>
+                              )}
+                            </HStack>
+
+                            <Text fontSize="sm" fontWeight="bold" mt={3} mb={2}>
+                              Foreign Keys
+                            </Text>
+
+                            {foreignKeys.length > 0 ? (
+                              foreignKeys.map((fk: any, index: number) => (
+                                <Text key={index} fontSize="sm" mb={1}>
+                                  {typeof fk === 'object'
+                                    ? Object.entries(fk)
+                                        .map(([key, value]) => `${key}: ${value}`)
+                                        .join(' | ')
+                                    : String(fk)}
+                                </Text>
+                              ))
+                            ) : (
+                              <Text fontSize="sm" color={theme.textMuted}>
+                                No foreign keys
+                              </Text>
+                            )}
+                          </Box>
+                        </Box>
+                      );
+                    })}
+                  </VStack>
+                ) : (
+                  // Existing rendering for normal SQL query results
+                  <Box
+                    overflowX="auto"
+                    border="1px"
+                    borderColor={theme.border}
+                    borderRadius="md"
+                  >
+                    <Box as="table" width="100%" fontSize="sm">
+                      <Box
+                        as="thead"
+                        bg={colorMode === 'dark' ? 'gray.800' : 'gray.50'}
+                      >
+                        <Box as="tr">
+                          {Object.keys(message.data.results[0]).map((key) => (
+                            <Box
+                              as="th"
+                              key={key}
+                              p={2}
+                              textAlign="left"
+                              color={theme.textSecondary}
+                              fontWeight="semibold"
+                            >
+                              {key}
+                            </Box>
+                          ))}
+                        </Box>
                       </Box>
-                    ))}
+
+                      <Box as="tbody">
+                        {message.data.results.slice(0, 10).map(
+                          (row: any, idx: number) => (
+                            <Box
+                              as="tr"
+                              key={idx}
+                              borderTop="1px"
+                              borderColor={theme.border}
+                            >
+                              {Object.values(row).map((value: any, i) => (
+                                <Box
+                                  as="td"
+                                  key={i}
+                                  p={2}
+                                  color={colorMode === 'dark' ? 'gray.200' : 'gray.700'}
+                                >
+                                  {value !== null && typeof value === 'object'
+                                    ? JSON.stringify(value)
+                                    : String(value ?? 'NULL')}
+                                </Box>
+                              ))}
+                            </Box>
+                          )
+                        )}
+                      </Box>
+                    </Box>
+
+                    {message.data.results.length > 10 && (
+                      <Text fontSize="sm" color={theme.textMuted} mt={2} p={2}>
+                        Showing 10 of {message.data.results.length} results
+                      </Text>
+                    )}
                   </Box>
-                </Box>
-                {message.data.results.length > 10 && (
-                  <Text fontSize="sm" color={theme.textMuted} mt={2} p={2}>
-                    Showing 10 of {message.data.results.length} results
-                  </Text>
                 )}
               </Box>
             )}
+
             
             {message.error && (
               <Box mt={3} p={3} bg={theme.errorBg} borderRadius="md" borderLeft="4px" borderColor={theme.errorBorder}>

@@ -107,28 +107,113 @@ async def query_data(ctx: Context, natural_language_query: str) -> Dict[str, Any
         
         await ctx.info(f"Using schema from {len(schemas)} tables for query translation")
         
-        # Translate natural language to SQL
-        await ctx.info("Translating natural language to SQL")
+        
+        # Interpret the user's request using the LLM
+        await ctx.info("Understanding user request")
+
         translator = get_translator()
-        
-        # Get database type from config or manager
+
         db_type = config.database.db_type if config else "postgresql"
+
+        intent_result = await translator.interpret_request(
+            natural_query=natural_language_query,
+            tables_schema=schemas,
+            database_type=db_type
+        )
+
+        if not intent_result["success"]:
+            raise QueryTranslationError(
+                query=natural_language_query,
+                reason=intent_result.get("error", "Intent recognition failed"),
+                technical_details=str(intent_result)
+            )
+
+        operation = intent_result["operation"]
+        table_name = intent_result.get("table_name")
+
+        await ctx.info(f"Detected operation: {operation}")
+
+        # Handle database metadata operations
+        if operation == "LIST_TABLES":
+            return {
+                "success": True,
+                "message": f"Found {len(tables)} tables",
+                "original_query": natural_language_query,
+                "row_count": len(tables),
+                "results": [
+                    {"table_name": name} for name in tables
+                ],
+                "operation": operation
+            }
+
         
+        if operation == "DESCRIBE_TABLE":
+            schema = await db_manager.get_table_schema(table_name)
+
+            return {
+                "success": True,
+                "message": f"Schema for table '{table_name}'",
+                "original_query": natural_language_query,
+                "row_count": 1,
+                "results": [
+                    {
+                        "table_name": schema.table_name,
+                        "columns": schema.columns,
+                        "primary_keys": schema.primary_keys,
+                        "foreign_keys": schema.foreign_keys
+                    }
+                ],
+                "operation": operation
+            }
+
+
+        if operation == "LIST_ALL_SCHEMAS":
+            all_schemas = []
+
+            for name in tables:
+                schema = await db_manager.get_table_schema(name)
+
+                all_schemas.append({
+                    "table_name": schema.table_name,
+                    "columns": schema.columns,
+                    "primary_keys": schema.primary_keys,
+                    "foreign_keys": schema.foreign_keys
+                })
+
+            return {
+                "success": True,
+                "message": f"Retrieved schemas for {len(all_schemas)} tables",
+                "original_query": natural_language_query,
+                "row_count": len(all_schemas),
+                "results": all_schemas,
+                "operation": operation
+            }
+
+        # Normal data query: translate natural language into SQL
+        if operation != "SQL_QUERY":
+            raise QueryTranslationError(
+                query=natural_language_query,
+                reason=f"Unsupported operation: {operation}"
+            )
+
+        await ctx.info("Translating natural language to SQL")
+
         translation_result = await translator.translate_to_select(
             natural_language_query,
             schemas,
             database_type=db_type
         )
-        
+
         if not translation_result["success"]:
             raise QueryTranslationError(
                 query=natural_language_query,
-                reason=translation_result.get('error', 'Translation failed'),
+                reason=translation_result.get("error", "Translation failed"),
                 technical_details=str(translation_result)
             )
-        
+
         sql_query = translation_result["sql_query"]
         await ctx.info(f"Generated SQL: {sql_query}")
+
         
         # Execute the SQL query
         await ctx.info("Executing SQL query against database")

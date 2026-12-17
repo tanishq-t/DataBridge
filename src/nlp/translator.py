@@ -9,6 +9,7 @@ import logging
 import re
 from typing import Dict, Any, List, Optional
 from openai import AsyncOpenAI
+import json
 
 from ..core.config import config
 from ..database.base_manager import TableSchema
@@ -30,6 +31,118 @@ class SQLTranslator:
             base_url=config.llm.base_url
         )
         self.model = config.llm.model
+
+    
+    async def interpret_request(
+        self,
+        natural_query: str,
+        tables_schema: List[TableSchema],
+        database_type: str = "sqlite"
+    ) -> Dict[str, Any]:
+        """
+        Understand the user's intent and decide which database
+        operation should be performed.
+        """
+        try:
+            available_tables = [
+                table.table_name for table in tables_schema
+            ]
+
+            system_prompt = """
+    You are an intelligent database assistant.
+
+    Your job is to classify the user's natural language request
+    into exactly one of these operations:
+
+    1. SQL_QUERY
+    For questions that require querying actual database records.
+
+    2. LIST_TABLES
+    When the user wants to see all tables in the database.
+
+    3. DESCRIBE_TABLE
+    When the user wants the schema or structure of a particular table.
+
+    4. LIST_ALL_SCHEMAS
+    When the user wants schemas or structures of all tables.
+
+    Return ONLY valid JSON in this format:
+
+    {
+        "operation": "SQL_QUERY",
+        "table_name": null
+    }
+
+    Rules:
+    - Use only the four operations listed above.
+    - For DESCRIBE_TABLE, provide the exact table name.
+    - For other operations, table_name should be null.
+    - Do not generate SQL.
+    - Do not invent table names.
+    - If the user asks about a particular table's columns,
+    data types, primary keys or foreign keys, use DESCRIBE_TABLE.
+    """
+
+            user_prompt = f"""
+    Database type: {database_type}
+
+    Available tables:
+    {json.dumps(available_tables)}
+
+    User request:
+    {natural_query}
+    """
+
+            response = await self.client.chat.completions.create(
+                model=self.model,
+                messages=[
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_prompt}
+                ],
+                temperature=0,
+                max_tokens=200
+            )
+
+            content = response.choices[0].message.content.strip()
+
+            # Handle possible Markdown code fences
+            content = re.sub(r"^```(?:json)?\s*", "", content)
+            content = re.sub(r"\s*```$", "", content)
+
+            result = json.loads(content)
+
+            allowed_operations = {
+                "SQL_QUERY",
+                "LIST_TABLES",
+                "DESCRIBE_TABLE",
+                "LIST_ALL_SCHEMAS"
+            }
+
+            operation = result.get("operation")
+            table_name = result.get("table_name")
+
+            if operation not in allowed_operations:
+                raise ValueError("Invalid operation returned by LLM")
+
+            if operation == "DESCRIBE_TABLE":
+                if not table_name or table_name not in available_tables:
+                    raise ValueError(
+                        f"Invalid or unknown table name: {table_name}"
+                    )
+
+            return {
+                "success": True,
+                "operation": operation,
+                "table_name": table_name
+            }
+
+        except Exception as e:
+            logger.error(f"Intent recognition failed: {str(e)}")
+            return {
+                "success": False,
+                "error": str(e)
+            }
+
     
     async def translate_to_select(
         self, 

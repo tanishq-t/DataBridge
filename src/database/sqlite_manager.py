@@ -160,7 +160,7 @@ class SQLiteManager(BaseManager):
                     column_info = {
                         'column_name': row['name'],
                         'data_type': row['type'],
-                        'is_nullable': 'NO' if row['notnull'] else 'YES',
+                        'is_nullable': 'NO' if row['notnull'] or row['pk'] else 'YES',
                         'column_default': row['dflt_value'],
                         'character_maximum_length': None,
                         'numeric_precision': None,
